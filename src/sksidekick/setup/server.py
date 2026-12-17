@@ -8,7 +8,6 @@ from __future__ import annotations
 import hmac
 import json
 import os
-import secrets
 import shlex
 import shutil
 import signal
@@ -21,7 +20,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from sksidekick.home import Home
-from sksidekick.setup import backup_step, channels, phrase, soul, start_over, state, tier
+from sksidekick.setup import backup_step, channels, link, phrase, soul, start_over, state, tier
 
 COOKIE = "setup_token"
 HEADER = "X-Setup-Token"
@@ -347,7 +346,7 @@ def _rotate_invite(home: Home, path: str, keep: bool) -> int:
             if get("model.provider") != hermes_config.GATEWAY_PROVIDER:
                 print("this sidekick does not use the shared gateway now; the invite was not used", file=sys.stderr)
                 return 1
-            seat.rotate(home, invite, get("model.default") or tier.DEFAULT_SHARED_MODEL)
+            seat.rotate(home, invite, get("model.default") or invite.model or tier.DEFAULT_SHARED_MODEL)
         except (hermes_config.HermesError, ValueError, OSError, subprocess.SubprocessError):
             print("the new invite could not be applied; the sidekick keeps its old credential", file=sys.stderr)
             return 1
@@ -369,6 +368,7 @@ def main_setup(home: Home, host: str = "127.0.0.1", port: int = 8765, invite: st
     setup = home.state_dir / "setup.json"
     if (inst.exists() and not setup.exists()) or (setup.exists() and state.is_complete(home)):
         print(f"{home.root} is already set up", file=sys.stderr)
+        link.remove(home)  # a link left by a setup that ended another way
         if invite:
             return _rotate_invite(home, invite, keep_invite)
         return 1
@@ -394,7 +394,7 @@ def main_setup(home: Home, host: str = "127.0.0.1", port: int = 8765, invite: st
 
 def _run(home: Home, host: str, port: int) -> int:
     phrase.on_start(home)  # keys from a setup that died before its phrase was confirmed
-    token = secrets.token_urlsafe(32)
+    token = link.get_or_create(home)  # the same link across restarts until setup is over (#14)
     previous: dict = {}
     try:
         _catch_stop_signals(previous)
@@ -415,6 +415,16 @@ def _run(home: Home, host: str, port: int) -> int:
         for sig in previous:  # however we got here, no signal may interrupt the shred below
             signal.signal(sig, signal.SIG_IGN)
         phrase.on_stop(home)  # an unconfirmed phrase and its keys never outlive the server
+        if _over(home):
+            link.remove(home)
         for sig, handler in previous.items():
             signal.signal(sig, handler)
     return 0
+
+
+def _over(home: Home) -> bool:
+    """Setup finished, or `sksidekick init` / `import` made the sidekick: the setup link has no more use."""
+    try:
+        return (home.state_dir / "instance.json").exists() or state.is_complete(home)
+    except (OSError, ValueError):
+        return False

@@ -95,7 +95,7 @@ def handle(home: Home, body: dict) -> dict:
         inv = seat.current(home)
         if inv is None:
             raise FieldError("tier", content.SHARED_DISABLED)
-        model = _text(body, "model") or DEFAULT_SHARED_MODEL
+        model = _text(body, "model") or inv.model or DEFAULT_SHARED_MODEL  # the seat may name its model
         if any(c in model for c in _BAD) or model.startswith("-"):
             raise FieldError("model", "enter a model name")
         _gateway_reachable(inv)

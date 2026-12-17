@@ -14,7 +14,7 @@ from pathlib import Path
 
 from sksidekick.seats import registry
 from sksidekick.seats.record import (
-    PLACES, Invite, Seats, check_gateway_url, new_client_id, write_private,
+    PLACES, Invite, Seats, check_gateway_url, check_model, new_client_id, write_private,
 )
 
 AGENT_ID = "sidekick"
@@ -63,13 +63,15 @@ def _reload(a) -> None:
     print("the gateway rereads the registry on SIGHUP: " + " ".join(cmd))
 
 
-def _issue(a, client_id: str) -> tuple[Invite, dict, Path]:
+def _issue(a, client_id: str, model: str | None = None) -> tuple[Invite, dict, Path]:
     """Make a token, write the invite, and return the credential for the registry."""
     check_gateway_url(a.gateway_url)
+    if model is not None:
+        check_model(model)
     token = secrets.token_urlsafe(32)
     expires = _stamp(_now() + timedelta(days=a.days))
     rev = _credential_revision()
-    invite = Invite(a.gateway_url, AGENT_ID, client_id, rev, token, expires)
+    invite = Invite(a.gateway_url, AGENT_ID, client_id, rev, token, expires, model)
     out = Path(a.invite_out) if a.invite_out else Path(a.seats_dir) / "invites" / f"{client_id}-{rev}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     if a.invite_out is None:
@@ -95,19 +97,22 @@ def _cmd_init(a) -> int:
 def _cmd_add(a) -> int:
     seats = _open_seats(a, create=False)
     client_id = new_client_id()
-    invite, cred, out = _issue(a, client_id)
+    invite, cred, out = _issue(a, client_id, a.model)
     try:
         registry.upsert(a.registry, cred)
         with seats.transaction() as doc:
-            doc["seats"].append({
+            rec = {
                 "client_id": client_id, "owner": a.owner, "contact": a.contact or "",
                 "place": a.place, "estate": doc["estate"], "created_at": _stamp(_now()),
                 "state": "invited", "credential_revision": invite.credential_revision,
-            })
+            }
+            if a.model:
+                rec["model"] = a.model
+            doc["seats"].append(rec)
     except BaseException:
         out.unlink(missing_ok=True)  # no seat was recorded, so keep no orphan token
         raise
-    print(f"seat {client_id} for {a.owner} ({a.place})")
+    print(f"seat {client_id} for {a.owner} ({a.place})" + (f", model {a.model}" if a.model else ""))
     print(f"invite: {out}")
     print(f"expires: {invite.expires_at}")
     print("The invite holds the sidekick's key. Deliver it through your private file share or vault, never a chat.")
@@ -134,7 +139,7 @@ def _cmd_rotate(a) -> int:
         if seat["state"] == "removed":
             raise SeatError(f"seat {a.client_id} was removed")
         old = seat["credential_revision"]
-        invite, cred, out = _issue(a, a.client_id)
+        invite, cred, out = _issue(a, a.client_id, seat.get("model"))
         try:
             registry.upsert(a.registry, cred)
             registry.revoke_revision(a.registry, a.client_id, old)
@@ -218,6 +223,8 @@ def _build() -> argparse.ArgumentParser:
     s.add_argument("--owner", required=True)
     s.add_argument("--contact")
     s.add_argument("--place", required=True, choices=PLACES)
+    s.add_argument("--model", help="the gateway model this seat uses (for example sk-local); "
+                                   "default: the sidekick's own default, sk-default")
     gw(s, True)
     sub.add_parser("list", help="list seats")
     s = sub.add_parser("rotate", help="issue a new credential and revoke the old one")

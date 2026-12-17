@@ -9,6 +9,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import os
+import re
 import secrets
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
@@ -19,6 +20,14 @@ from sksidekick.seats.registry import ID_RE, REVISION_RE, locked, write_atomic
 
 PLACES = ("container", "mac", "linux", "nextcloud")
 KIND = "sksidekick-invite"
+# A gateway model role the operator picks for one seat (for example sk-local); the sidekick asks for it.
+MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$")
+
+
+def check_model(name: str) -> str:
+    if not isinstance(name, str) or not MODEL_RE.match(name):
+        raise ValueError("the model must be a gateway model name such as sk-local")
+    return name
 
 
 def new_client_id() -> str:
@@ -52,9 +61,13 @@ class Invite:
     credential_revision: str
     token: str
     expires_at: str
+    model: str | None = None  # optional: the gateway model this seat uses; old invites have none
 
     def to_json(self) -> str:
-        return json.dumps({"kind": KIND, "version": 1, **asdict(self)}, indent=2) + "\n"
+        d = asdict(self)
+        if d["model"] is None:
+            del d["model"]
+        return json.dumps({"kind": KIND, "version": 1, **d}, indent=2) + "\n"
 
     @classmethod
     def from_json(cls, text: str) -> "Invite":
@@ -75,7 +88,13 @@ class Invite:
         if not REVISION_RE.match(d["credential_revision"]):
             raise ValueError("the invite has an invalid credential revision")
         check_gateway_url(d["gateway_url"])
-        return cls(**{f: d[f] for f in fields})
+        model = d.get("model")
+        if model is not None:
+            try:
+                check_model(model)
+            except ValueError:
+                raise ValueError("the invite has an invalid model") from None
+        return cls(**{f: d[f] for f in fields}, model=model)
 
 
 def write_private(path: Path, text: str) -> None:

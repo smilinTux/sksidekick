@@ -473,3 +473,74 @@ def test_rotation_refused_when_not_on_the_gateway(tmp_path, fake_hermes, no_serv
     out = capsys.readouterr()
     assert "does not use the shared gateway now; the invite was not used" in out.err
     assert _files(home) == before and f.exists() and new.token not in out.out + out.err
+
+
+def test_invite_model_round_trips_and_old_invites_still_load():
+    old = make_invite()
+    assert "model" not in json.loads(old.to_json()) and Invite.from_json(old.to_json()).model is None
+    new = Invite(old.gateway_url, old.agent_id, old.client_id, old.credential_revision, old.token,
+                 old.expires_at, "sk-local")
+    assert json.loads(new.to_json())["model"] == "sk-local"
+    assert Invite.from_json(new.to_json()) == new
+
+
+@pytest.mark.parametrize("bad", [5, "", "-x", "a b", "a\nb"])
+def test_invite_with_a_bad_model_is_refused(bad):
+    d = json.loads(make_invite().to_json())
+    d["model"] = bad
+    with pytest.raises(ValueError, match="model"):
+        Invite.from_json(json.dumps(d))
+
+
+def test_seat_record_keeps_the_model_and_an_old_record_still_loads(bare_home, fake_hermes):
+    inv = make_invite()
+    with_model = Invite(*[getattr(inv, f) for f in ("gateway_url", "agent_id", "client_id",
+                                                    "credential_revision", "token", "expires_at")], "sk-local")
+    seat.install(bare_home, with_model)
+    assert json.loads((bare_home.root / "seat.json").read_text())["model"] == "sk-local"
+    assert seat.load(bare_home) == with_model
+    seat.write_record(bare_home, inv)  # an invite without a model: no model key, loads with none
+    assert "model" not in json.loads((bare_home.root / "seat.json").read_text())
+    assert seat.load(bare_home).model is None
+
+
+def _with_model(inv, model):
+    from dataclasses import replace
+    return replace(inv, model=model)
+
+
+def test_shared_tier_uses_the_invite_model(running, fake_hermes, stub):
+    home, port = running
+    gw = stub()
+    seat.install(home, _with_model(make_invite(url=gw.url), "sk-local"))
+    assert post(port, {"tier": "shared"})[0] == 200
+    assert fake_hermes.get("model.default") == "sk-local"
+    assert fake_hermes.get("providers.sidekick-gateway.default_model") == "sk-local"
+
+
+def test_shared_tier_body_model_beats_the_invite_model(running, fake_hermes, stub):
+    home, port = running
+    gw = stub()
+    seat.install(home, _with_model(make_invite(url=gw.url), "sk-local"))
+    assert post(port, {"tier": "shared", "model": "sk-other"})[0] == 200
+    assert fake_hermes.get("model.default") == "sk-other"
+
+
+def test_shared_tier_staged_invite_model_is_used(running, tmp_path, fake_hermes, stub):
+    home, port = running
+    gw = stub()
+    f = tmp_path / "invite.json"
+    f.write_text(_with_model(make_invite(url=gw.url), "sk-local").to_json())
+    seat.stage(home, Invite.from_json(f.read_text()), str(f), False)
+    assert post(port, {"tier": "shared"})[0] == 200
+    assert fake_hermes.get("model.default") == "sk-local"
+    assert seat.load(home).model == "sk-local"
+
+
+def test_rotation_keeps_the_model_the_sidekick_uses(tmp_path, fake_hermes, no_server):
+    home, _ = _live_with_seat(tmp_path, fake_hermes)  # model.default is sk-fancy
+    f, new = _rotated_file(tmp_path)
+    f.write_text(_with_model(new, "sk-local").to_json())
+    assert _cli(tmp_path, f) == 0
+    assert fake_hermes.get("model.default") == "sk-fancy"
+    assert seat.load(home).model == "sk-local"
