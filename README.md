@@ -25,6 +25,9 @@ channels to use (none is fine), the personality and voice, your recovery phrase,
   docker logs sidekick    # Open http://127.0.0.1:8765/?t=...
   ```
 
+  The link stays the same across container restarts until setup is done. To get it again without the
+  log: `docker exec sidekick sksidekick setup-link` prints the part after the address (`/?t=...`).
+
   Inside the container 127.0.0.1 is the container itself. For Ollama on this computer, enter
   `http://host.docker.internal:11434/v1` as the model address and start Ollama with `OLLAMA_HOST=0.0.0.0`
   so it listens beyond loopback (your firewall then decides who else reaches it). `--add-host` is needed on
@@ -51,6 +54,7 @@ Every command needs `--home PATH` or `SKSIDEKICK_HOME` (there is no default home
 | Command | What it does |
 |---|---|
 | `sksidekick setup [--host H] [--port N]` | The first-run setup page (127.0.0.1:8765 by default). |
+| `sksidekick setup-link` | Print the unfinished setup page's link (`/?t=...`); it survives a restart until setup is done. |
 | `sksidekick setup --start-over [--yes]` | Throw away an unfinished setup so setup, init or import can begin again. Refuses a live sidekick and a running setup. |
 | `sksidekick init` | Create a sidekick home and its key, and show the recovery phrase once. Write it down. |
 | `sksidekick export FILE.sksk` | Encrypted archive of the whole story. `--plain DIR` writes a readable copy instead. |

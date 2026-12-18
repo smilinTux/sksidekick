@@ -165,6 +165,20 @@ def _cmd_setup(home: Home, a) -> int:
     return server.main_setup(home, a.host, a.port, invite=a.invite, keep_invite=a.keep_invite)
 
 
+def _cmd_setup_link(home: Home, a) -> int:
+    from sksidekick.setup import link
+
+    token = link.read(home)
+    if token is None:
+        print("no setup link: setup has finished, or has not started yet (sksidekick setup starts it)",
+              file=sys.stderr)
+        return 1
+    print(f"/?t={token}")
+    print("Add it to the setup page's address, for example http://127.0.0.1:8765 for the container image.",
+          file=sys.stderr)
+    return 0
+
+
 def _cmd_status(home: Home, a) -> int:
     _print({"home": str(home.root), "instance": home.instance(), "backup": backup.status(home), "drill": drill.last_drill(home)})
     return 0
@@ -223,6 +237,8 @@ def _parser() -> argparse.ArgumentParser:
     u.add_argument("--invite", metavar="FILE", help="an invite file from whoever runs your gateway; enables the shared option")
     u.add_argument("--keep-invite", action="store_true", help="with --invite: keep the file (it is a secret; it is deleted by default)")
     u.set_defaults(fn=_cmd_setup)
+    sub.add_parser("setup-link", help="print the setup page's link (path and token) while setup is unfinished"
+                   ).set_defaults(fn=_cmd_setup_link)
     return p
 
 

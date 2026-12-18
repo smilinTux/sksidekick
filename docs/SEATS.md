@@ -134,6 +134,14 @@ sksidekick-seat --seats-dir "$SEATS" --estate "$ESTATE" add --owner "Example Per
 - `--days` sets how long the credential lasts. The default is 365.
 - Without `--invite-out` the invite is written inside the seats directory.
 - The tool prints the new client id. It never prints the token.
+- `--model NAME` picks the gateway model this seat uses, for example `sk-local` for a model the gateway
+  runs on its own hardware. The invite carries it and the person's setup saves it when they choose the shared gateway. Without
+  it the sidekick uses `sk-default`. The model must be a role the gateway serves to sidekicks. Old invites
+  have no model and still work. A rotated invite keeps the seat's model.
+
+```sh
+sksidekick-seat --seats-dir "$SEATS" --estate "$ESTATE" add --owner "Example GPU Person" --place linux --registry "$REGISTRY" --gateway-url https://gateway.example.com/v1 --model sk-local
+```
 
 To make the gateway pick up the change at once, add `--reload-unit NAME`, the systemd user unit of the
 gateway. The tool then sends it SIGHUP:

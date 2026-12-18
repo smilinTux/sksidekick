@@ -40,13 +40,15 @@ def load(home: Home) -> Invite | None:
         token = _token(home)
         if token is None or not isinstance(rec, dict):
             return None
-        return Invite(**{f: rec[f] for f in _FIELDS}, token=token)
+        model = rec.get("model")  # optional; a record from an invite without one has none
+        return Invite(**{f: rec[f] for f in _FIELDS}, token=token,
+                      model=model if isinstance(model, str) and model else None)
     except (OSError, ValueError, KeyError, TypeError):
         return None
 
 
 def write_record(home: Home, invite: Invite) -> None:
-    rec = {k: v for k, v in asdict(invite).items() if k != "token"}
+    rec = {k: v for k, v in asdict(invite).items() if k != "token" and not (k == "model" and v is None)}
     home.root.mkdir(parents=True, exist_ok=True)
     hermes_config.write_private(home.root / FILE, (json.dumps(rec, indent=2) + "\n").encode())
 

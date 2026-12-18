@@ -187,3 +187,31 @@ def test_reload_unit_runs_systemctl(tmp_path, monkeypatch):
     monkeypatch.setattr(subprocess, "run", lambda cmd, **k: calls.append(cmd) or subprocess.CompletedProcess(cmd, 0, "", ""))
     add(tmp_path, extra=["--reload-unit", "gw.service"])
     assert calls == [["systemctl", "--user", "kill", "-s", "HUP", "gw.service"]]
+
+
+def test_add_without_model_writes_no_model(tmp_path):
+    add(tmp_path)
+    f, inv = invite_of(tmp_path)
+    assert inv.model is None and "model" not in json.loads(f.read_text())
+    (s,) = json.loads((tmp_path / "seats" / "seats.json").read_text())["seats"]
+    assert "model" not in s
+
+
+def test_add_with_model_puts_it_in_the_invite_and_record(tmp_path, capsys):
+    assert add(tmp_path, extra=["--model", "sk-local"]) == 0
+    f, inv = invite_of(tmp_path)
+    assert inv.model == "sk-local" and json.loads(f.read_text())["model"] == "sk-local"
+    (s,) = json.loads((tmp_path / "seats" / "seats.json").read_text())["seats"]
+    assert s["model"] == "sk-local"
+    out = capsys.readouterr()
+    assert "sk-local" in out.out and inv.token not in out.out + out.err
+
+
+@pytest.mark.parametrize("bad", ["-x", "a b", "a\nb", ""])
+def test_add_refuses_a_bad_model_and_writes_nothing(tmp_path, bad):
+    assert main(base(tmp_path) + ["init"]) == 0
+    rc = main(base(tmp_path) + ["add", "--owner", "X", "--place", "linux", "--gateway-url", URL,
+                                "--registry", str(tmp_path / "clients.json"), f"--model={bad}"])
+    assert rc == 2
+    assert not list((tmp_path / "seats").glob("invites/*.json"))
+    assert json.loads((tmp_path / "seats" / "seats.json").read_text())["seats"] == []
